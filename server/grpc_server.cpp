@@ -124,6 +124,9 @@ private:
         if (!svg_app::generateSvg(analysis, options, result, error)) {
             return {StatusCode::INVALID_ARGUMENT, error};
         }
+        if (result.svg.size() > svg_app::kMaxSvgBytes) {
+            return {StatusCode::OUT_OF_RANGE, "The generated SVG is too large."};
+        }
 
         response.set_svg(std::move(result.svg));
         response.set_contour_count(result.contourCount);

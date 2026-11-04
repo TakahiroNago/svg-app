@@ -48,7 +48,9 @@ type server struct {
 // New builds the HTTP handler.
 func New(engine Engine, cfg Config, log *slog.Logger) http.Handler {
 	if cfg.EngineTimeout <= 0 {
-		cfg.EngineTimeout = 60 * time.Second
+		// A 9,000,000-pixel image at 32 colors takes about 45 s on two CPUs.
+		// Proxies in front of the API must wait longer than this (svg-web/docker/nginx.conf).
+		cfg.EngineTimeout = 120 * time.Second
 	}
 	if log == nil {
 		log = slog.Default()
@@ -182,6 +184,8 @@ func (s *server) writeEngineError(w http.ResponseWriter, r *http.Request, err er
 	case codes.ResourceExhausted:
 		w.Header().Set("Retry-After", "2")
 		writeError(w, http.StatusTooManyRequests, "The conversion engine is busy. Try again shortly.")
+	case codes.OutOfRange:
+		writeError(w, http.StatusInsufficientStorage, "The generated SVG is too large. Try fewer colors or a simpler image.")
 	case codes.DeadlineExceeded:
 		writeError(w, http.StatusGatewayTimeout, "The conversion timed out.")
 	case codes.Canceled:

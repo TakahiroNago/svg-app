@@ -143,6 +143,7 @@ func TestEngineErrorMapping(t *testing.T) {
 	}{
 		{codes.InvalidArgument, http.StatusBadRequest},
 		{codes.ResourceExhausted, http.StatusTooManyRequests},
+		{codes.OutOfRange, http.StatusInsufficientStorage},
 		{codes.DeadlineExceeded, http.StatusGatewayTimeout},
 		{codes.Unavailable, http.StatusServiceUnavailable},
 		{codes.Internal, http.StatusBadGateway},

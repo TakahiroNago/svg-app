@@ -29,7 +29,12 @@ type Engine interface {
 type Config struct {
 	AllowedOrigins []string      // exact origins, or "*" to allow any
 	EngineTimeout  time.Duration // per-request deadline for the gRPC call
+	MaxConcurrency int           // requests decoded and converted at once; others get 429
 }
+
+// A decoded 9,000,000-pixel image and its response take hundreds of MiB here, so the default
+// matches the engine's own default instead of letting rejected requests decode first.
+const defaultMaxConcurrency = 2
 
 var allowedColorCounts = []int{2, 3, 4, 5, 6, 8, 12, 16, 24, 32}
 
@@ -43,6 +48,7 @@ type server struct {
 	engine Engine
 	cfg    Config
 	log    *slog.Logger
+	slots  chan struct{}
 }
 
 // New builds the HTTP handler.
@@ -55,7 +61,10 @@ func New(engine Engine, cfg Config, log *slog.Logger) http.Handler {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &server{engine: engine, cfg: cfg, log: log}
+	if cfg.MaxConcurrency <= 0 {
+		cfg.MaxConcurrency = defaultMaxConcurrency
+	}
+	s := &server{engine: engine, cfg: cfg, log: log, slots: make(chan struct{}, cfg.MaxConcurrency)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/convert", s.convert)
@@ -107,6 +116,16 @@ func (s *server) convert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+
+	// Taken before the file is read into memory and held until the response is written.
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	default:
+		writeBusy(w)
+		return
+	}
+
 	data, err := io.ReadAll(io.LimitReader(file, imageio.MaxFileBytes+1))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "Failed to read the uploaded file.")
@@ -182,8 +201,7 @@ func (s *server) writeEngineError(w http.ResponseWriter, r *http.Request, err er
 	case codes.InvalidArgument:
 		writeError(w, http.StatusBadRequest, st.Message())
 	case codes.ResourceExhausted:
-		w.Header().Set("Retry-After", "2")
-		writeError(w, http.StatusTooManyRequests, "The conversion engine is busy. Try again shortly.")
+		writeBusy(w)
 	case codes.OutOfRange:
 		writeError(w, http.StatusInsufficientStorage, "The generated SVG is too large. Try fewer colors or a simpler image.")
 	case codes.DeadlineExceeded:
@@ -222,6 +240,11 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeBusy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "2")
+	writeError(w, http.StatusTooManyRequests, "The conversion engine is busy. Try again shortly.")
 }
 
 func writeError(w http.ResponseWriter, code int, msg string) {

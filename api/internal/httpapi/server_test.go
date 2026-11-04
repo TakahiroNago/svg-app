@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -156,6 +157,109 @@ func TestEngineErrorMapping(t *testing.T) {
 				t.Fatalf("status %d, want %d", rec.Code, tc.want)
 			}
 		})
+	}
+}
+
+// blockingEngine holds every call until release is closed.
+type blockingEngine struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingEngine) Convert(ctx context.Context, _ *svgconvv1.ConvertRequest) (*svgconvv1.ConvertResponse, error) {
+	b.entered <- struct{}{}
+	select {
+	case <-b.release:
+		return &svgconvv1.ConvertResponse{}, nil
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+}
+
+func TestConcurrencyLimitAppliesBeforeDecoding(t *testing.T) {
+	eng := &blockingEngine{entered: make(chan struct{}, 8), release: make(chan struct{})}
+	h := New(eng, Config{MaxConcurrency: 2}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	done := make(chan int, 2)
+	for range 2 {
+		go func() { done <- upload(t, h, pngBytes(t), nil).Code }()
+	}
+	<-eng.entered
+	<-eng.entered
+
+	// Undecodable data would get 415 if the request reached the decoder.
+	rec := upload(t, h, []byte("not an image"), nil)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status %d, want 429: %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatal("429 must carry Retry-After")
+	}
+
+	// Input that fails before the file is read must not need a slot.
+	rec = upload(t, h, pngBytes(t), map[string]string{"colors": "7"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad options: status %d, want 400", rec.Code)
+	}
+
+	close(eng.release)
+	for range 2 {
+		if code := <-done; code != http.StatusOK {
+			t.Fatalf("held request: status %d", code)
+		}
+	}
+
+	// Finished requests give their slots back, failed ones included.
+	for range 3 {
+		if rec := upload(t, h, []byte("not an image"), nil); rec.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("after release: status %d, want 415", rec.Code)
+		}
+	}
+	rec = upload(t, h, pngBytes(t), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("after release: status %d, want 200", rec.Code)
+	}
+}
+
+type deadlineEngine struct {
+	remaining chan time.Duration
+}
+
+func (d *deadlineEngine) Convert(ctx context.Context, _ *svgconvv1.ConvertRequest) (*svgconvv1.ConvertResponse, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		d.remaining <- 0
+	} else {
+		d.remaining <- time.Until(deadline)
+	}
+	return &svgconvv1.ConvertResponse{}, nil
+}
+
+func TestDefaultEngineTimeoutIs120Seconds(t *testing.T) {
+	eng := &deadlineEngine{remaining: make(chan time.Duration, 1)}
+	rec := upload(t, newHandler(eng), pngBytes(t), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if got := <-eng.remaining; got <= 110*time.Second || got > 120*time.Second {
+		t.Fatalf("engine deadline in %v, want about 120s", got)
+	}
+}
+
+func TestExpiredEngineDeadlineReturnsJSON504(t *testing.T) {
+	eng := &blockingEngine{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	h := New(eng, Config{EngineTimeout: 20 * time.Millisecond}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rec := upload(t, h, pngBytes(t), nil)
+	if rec.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status %d, want 504", rec.Code)
+	}
+	var body errorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error == "" {
+		t.Fatalf("body %q: %v", rec.Body.String(), err)
+	}
+	// The slot is released, so the next request is not rejected as busy.
+	if rec := upload(t, h, []byte("not an image"), nil); rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("after timeout: status %d, want 415", rec.Code)
 	}
 }
 

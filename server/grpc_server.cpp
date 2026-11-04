@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -33,6 +34,11 @@ constexpr std::array<int, 10> kAllowedColors{2, 3, 4, 5, 6, 8, 12, 16, 24, 32};
 
 // The receive limit must cover the largest image the engine accepts (64 MiB of RGBA).
 constexpr int kMaxMessageBytes = 80 * 1024 * 1024;
+
+// Each conversion of a 9,000,000-pixel image needs about 500 MiB, so concurrency follows the
+// memory budget rather than the CPU count; hardware_concurrency also ignores container limits.
+// Override with SVG_MAX_CONCURRENCY.
+constexpr int kDefaultMaxConcurrency = 2;
 
 class ConcurrencyGuard {
 public:
@@ -58,7 +64,8 @@ private:
 
 class SvgConverterServiceImpl final : public pb::SvgConverterService::Service {
 public:
-    explicit SvgConverterServiceImpl(int maxConcurrency) : maxConcurrency_(maxConcurrency) {}
+    SvgConverterServiceImpl(int maxConcurrency, std::size_t maxSvgBytes)
+        : maxConcurrency_(maxConcurrency), maxSvgBytes_(maxSvgBytes) {}
 
     Status Convert(grpc::ServerContext* context, const pb::ConvertRequest* request,
                    pb::ConvertResponse* response) override {
@@ -124,7 +131,7 @@ private:
         if (!svg_app::generateSvg(analysis, options, result, error)) {
             return {StatusCode::INVALID_ARGUMENT, error};
         }
-        if (result.svg.size() > svg_app::kMaxSvgBytes) {
+        if (result.svg.size() > maxSvgBytes_) {
             return {StatusCode::OUT_OF_RANGE, "The generated SVG is too large."};
         }
 
@@ -141,6 +148,7 @@ private:
     }
 
     const int maxConcurrency_;
+    const std::size_t maxSvgBytes_;
     std::atomic<int> inFlight_{0};
 };
 
@@ -157,16 +165,24 @@ void onSignal(int) { g_stop = true; }
 
 int main() {
     const std::string address = envOr("SVG_GRPC_ADDR", "0.0.0.0:50051");
-    const unsigned hardware = std::max(1u, std::thread::hardware_concurrency());
-    int maxConcurrency = static_cast<int>(hardware);
+    int maxConcurrency = kDefaultMaxConcurrency;
     try {
-        maxConcurrency = std::stoi(envOr("SVG_MAX_CONCURRENCY", std::to_string(hardware)));
+        maxConcurrency = std::stoi(envOr("SVG_MAX_CONCURRENCY", std::to_string(maxConcurrency)));
     } catch (...) {
         std::cerr << "Invalid SVG_MAX_CONCURRENCY; using " << maxConcurrency << '\n';
     }
     maxConcurrency = std::max(1, maxConcurrency);
 
-    SvgConverterServiceImpl service(maxConcurrency);
+    // Can only lower the limit: the Go API's receive limit sits just above kMaxSvgBytes.
+    std::size_t maxSvgBytes = svg_app::kMaxSvgBytes;
+    try {
+        maxSvgBytes = std::min<std::size_t>(
+            maxSvgBytes, std::stoull(envOr("SVG_MAX_SVG_BYTES", std::to_string(maxSvgBytes))));
+    } catch (...) {
+        std::cerr << "Invalid SVG_MAX_SVG_BYTES; using " << maxSvgBytes << '\n';
+    }
+
+    SvgConverterServiceImpl service(maxConcurrency, maxSvgBytes);
     grpc::EnableDefaultHealthCheckService(true);
     grpc::ServerBuilder builder;
     builder.AddListeningPort(address, grpc::InsecureServerCredentials());
@@ -189,7 +205,8 @@ int main() {
     });
 
     std::cout << "svg-grpc-server listening on " << address
-              << " (max concurrency " << maxConcurrency << ")" << std::endl;
+              << " (max concurrency " << maxConcurrency
+              << ", max SVG bytes " << maxSvgBytes << ")" << std::endl;
     server->Wait();
     g_stop = true;
     watcher.join();

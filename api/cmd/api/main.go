@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -64,10 +65,16 @@ func main() {
 		}
 	}
 
+	maxConcurrency, err := strconv.Atoi(env("API_MAX_CONCURRENCY", "0")) // 0 uses the default
+	if err != nil {
+		log.Error("invalid API_MAX_CONCURRENCY", "err", err)
+		os.Exit(1)
+	}
+
 	srv := &http.Server{
 		Addr: addr,
 		Handler: httpapi.New(grpcEngine{svgconvv1.NewSvgConverterServiceClient(conn)},
-			httpapi.Config{AllowedOrigins: origins}, log),
+			httpapi.Config{AllowedOrigins: origins, MaxConcurrency: maxConcurrency}, log),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      150 * time.Second, // httpapi's engine timeout plus time to send the SVG

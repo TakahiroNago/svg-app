@@ -5,6 +5,11 @@ services:
       dockerfile: docker/cpp-engine.Dockerfile
     environment:
       SVG_GRPC_ADDR: 0.0.0.0:50051
+      # About 500 MiB per conversion at 9,000,000 pixels; 2 or less on a t3.small.
+      SVG_MAX_CONCURRENCY: ${SVG_MAX_CONCURRENCY:-2}
+      # Unset keeps the built-in 128 MiB; can only lower it (used by the integration tests).
+      SVG_MAX_SVG_BYTES: ${SVG_MAX_SVG_BYTES:-}
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/50051"]
       interval: 5s
@@ -22,6 +27,9 @@ services:
       API_ADDR: :8080
       ENGINE_ADDR: cpp-engine:50051
       ALLOWED_ORIGINS: http://localhost:5173
+      # Requests decoded and converted at once; keep equal to SVG_MAX_CONCURRENCY.
+      API_MAX_CONCURRENCY: ${API_MAX_CONCURRENCY:-2}
+    restart: unless-stopped
     depends_on:
       cpp-engine:
         condition: service_healthy

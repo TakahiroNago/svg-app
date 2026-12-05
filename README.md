@@ -175,6 +175,14 @@ Go APIとC++ gRPCサーバーは、Docker Composeのネットワーク内で通�
 
 AWS版では、ホスト側NginxでHTTPSを終端し、フロントエンドのNginxが `/api/` へのリクエストをGo APIに転送します。
 
+### 環境変数
+
+| 変数 | 対象 | 既定値 | 用途 |
+|---|---|---|---|
+| `SVG_MAX_CONCURRENCY` | C++ gRPCサーバー | 2 | 同時変換数。900万画素で1件あたり約500 MiBを使うため、CPU数には連動させません。t3.smallでは2以下を推奨します |
+| `SVG_MAX_SVG_BYTES` | C++ gRPCサーバー | 128 MiB | SVGサイズの上限。下げる方向にのみ変更でき、超えるとAPIは507を返します |
+| `API_MAX_CONCURRENCY` | Go API | 2 | デコードと変換を同時に行う要求数。超えた要求はデコード前に429を返します。`SVG_MAX_CONCURRENCY` と同じ値にします |
+
 ## AWSデプロイ・運用
 
 AWS EC2上にDocker環境を構築し、フロントエンド、Go REST API、C++ gRPCサーバーをDocker Composeで管理しています。
@@ -213,6 +221,8 @@ bash scripts/gen-proto.sh                                    # proto の lint �
 bash scripts/go.sh go test -race ./...                       # Go 単体テスト
 docker build --target test -f docker/cpp-engine.Dockerfile . # C++ 単体テスト
 bash scripts/integration-test.sh                             # 統合テスト（要 docker compose up）
+SVG_MAX_SVG_BYTES=1048576 docker compose up -d --wait --no-deps cpp-engine  # 507の統合テスト用にSVG上限を下げる
+SVG_CAP_ACTIVE=1 bash scripts/integration-test.sh            # 上限を下げた構成での統合テスト
 node --test tests/wasm.test.mjs                              # WASMテスト
 node --test tests/e2e/parity.test.mjs                        # WASMとgRPCエンジンの出力一致確認
 ```

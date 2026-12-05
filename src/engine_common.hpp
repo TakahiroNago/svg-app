@@ -2,6 +2,7 @@
 
 #include <opencv2/core.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -11,6 +12,10 @@ namespace svg_app {
 
 inline constexpr std::uint64_t kMaxPixels = 64ULL * 1024 * 1024 / 4;
 inline constexpr int kMaxDimension = 16384;
+
+// Largest SVG the gRPC server returns. Keep below the Go API's receive limit
+// (maxResponseBytes in api/cmd/api/main.go) so this is what callers hit first.
+inline constexpr std::size_t kMaxSvgBytes = 128ULL * 1024 * 1024;
 
 // Rejects non-positive or oversized dimensions.
 bool validateDimensions(int width, int height, std::string& error);

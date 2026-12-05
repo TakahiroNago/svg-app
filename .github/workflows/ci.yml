@@ -68,6 +68,11 @@ jobs:
       - name: Integration tests
         working-directory: api
         run: API_URL=http://localhost:8080 go test -tags integration -count=1 -v ./test/integration
+      - name: Restart the engine with a lowered SVG cap
+        run: SVG_MAX_SVG_BYTES=1048576 docker compose up -d --wait --no-deps cpp-engine
+      - name: Integration test of the SVG cap
+        working-directory: api
+        run: SVG_CAP_ACTIVE=1 API_URL=http://localhost:8080 go test -tags integration -count=1 -v -run TestOversizedSVGIsReported ./test/integration
       - name: Logs on failure
         if: failure()
         run: docker compose logs

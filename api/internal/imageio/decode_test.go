@@ -63,6 +63,16 @@ func TestDecodeRejectsUnsupportedAndInvalid(t *testing.T) {
 	}
 }
 
+func TestDecodeAcceptsMaxPixels(t *testing.T) {
+	got, err := Decode(encodePNG(t, image.NewGray(image.Rect(0, 0, 3000, 3000))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Width*got.Height != MaxPixels || len(got.RGBA) != MaxPixels*4 {
+		t.Fatalf("got %dx%d, %d bytes", got.Width, got.Height, len(got.RGBA))
+	}
+}
+
 func TestDecodeRejectsOversizedDimensions(t *testing.T) {
 	// A blank image compresses to a tiny file, so only the dimension check can reject it.
 	data := encodePNG(t, image.NewGray(image.Rect(0, 0, MaxSide+1, 1)))

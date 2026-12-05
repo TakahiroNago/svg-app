@@ -43,5 +43,6 @@ message ConvertResponse {
 
 // Errors are reported through gRPC status codes:
 //   INVALID_ARGUMENT    - bad dimensions, size mismatch, unsupported color count
-//   RESOURCE_EXHAUSTED  - image exceeds engine limits
+//   RESOURCE_EXHAUSTED  - image exceeds engine limits, or the engine is busy
+//   OUT_OF_RANGE        - the generated SVG exceeds the engine's size limit
 //   INTERNAL            - unexpected engine failure

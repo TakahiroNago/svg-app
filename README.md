@@ -107,7 +107,7 @@ cmake --build build --config Release
 | 公開環境 | 変換方式 | URL |
 | --- | --- | --- |
 | Cloudflare Pages版（デモ） | ブラウザ内変換（WebAssembly）。画像はサーバーへ送信されません | https://svg.art-full-stack.com/ |
-| AWS版（EC2） | サーバー側変換（Go REST API → gRPC → C++）。画像はサーバーへ送信されます | 公開停止 |
+| AWS版（EC2） | サーバー側変換（Go REST API → gRPC → C++）。画像はサーバーへ送信されます | 公開終了（2026年12月） |
 
 - フロントエンド：React / TypeScript / Vite
 - 変換処理：C++20 / OpenCV（WebAssembly、またはgRPCサーバー）
@@ -118,7 +118,7 @@ C++で実装した画像変換エンジンを、Go REST API経由で利用でき
 
 ### アーキテクチャ
 
-AWS版では、次の構成でサーバー側変換を行います。
+AWS版（公開終了）では、次の構成でサーバー側変換を行っていました。
 
 ```text
 Browser
@@ -173,7 +173,7 @@ docker compose down
 
 Go APIとC++ gRPCサーバーは、Docker Composeのネットワーク内で通信します。APIとgRPCのポートはホストのループバックアドレスにバインドし、外部から直接アクセスできない構成にしています。
 
-AWS版では、ホスト側NginxでHTTPSを終端し、フロントエンドのNginxが `/api/` へのリクエストをGo APIに転送します。
+AWS版では、ホスト側NginxでHTTPSを終端し、フロントエンドのNginxが `/api/` へのリクエストをGo APIに転送していました。
 
 ### 環境変数
 
@@ -185,7 +185,9 @@ AWS版では、ホスト側NginxでHTTPSを終端し、フロントエンドのN
 
 ## AWSデプロイ・運用
 
-AWS EC2上にDocker環境を構築し、フロントエンド、Go REST API、C++ gRPCサーバーをDocker Composeで管理しています。
+> AWS版は2026年12月に公開を終了しました。この節は、公開していたときの構成と手順の記録です。EC2インスタンスとデプロイ用の認証情報は削除済みで、デプロイのワークフロー（`.github/workflows/deploy.yml`）は無効化しています。
+
+AWS EC2上にDocker環境を構築し、フロントエンド、Go REST API、C++ gRPCサーバーをDocker Composeで管理していました。
 
 ### 構成
 
@@ -212,7 +214,7 @@ AWS EC2上にDocker環境を構築し、フロントエンド、Go REST API、C+
 
 ### 動作確認
 
-AWS版で、ブラウザからの画像アップロード、Go REST API経由でのC++画像変換エンジンの呼び出し、変換されたSVGの表示・ダウンロードまでの一連の処理が動作することを確認しています。
+AWS版の公開中に、ブラウザからの画像アップロード、Go REST API経由でのC++画像変換エンジンの呼び出し、変換されたSVGの表示・ダウンロードまでの一連の処理が動作することを確認しました。
 
 ### テスト
 

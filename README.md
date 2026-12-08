@@ -107,7 +107,7 @@ cmake --build build --config Release
 | 公開環境 | 変換方式 | URL |
 | --- | --- | --- |
 | Cloudflare Pages版（デモ） | ブラウザ内変換（WebAssembly）。画像はサーバーへ送信されません | https://svg.art-full-stack.com/ |
-| AWS版（EC2） | サーバー側変換（Go REST API → gRPC → C++）。画像はサーバーへ送信されます | https://aws-svg.art-full-stack.com/ |
+| AWS版（EC2） | サーバー側変換（Go REST API → gRPC → C++）。画像はサーバーへ送信されます | 公開停止 |
 
 - フロントエンド：React / TypeScript / Vite
 - 変換処理：C++20 / OpenCV（WebAssembly、またはgRPCサーバー）
